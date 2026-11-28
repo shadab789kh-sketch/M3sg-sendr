@@ -67,7 +67,7 @@ small{color:#8b9bb5}
 </style>
 </head>
 <body>
-<header>★ CONVO CHAT SERVER ★</header>
+<header>★ RELATIONSHIP SERVER ★</header>
 <div class="container">
   <div id="login">
     <input id="nickname" maxlength="20"
