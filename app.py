@@ -25,7 +25,7 @@ HTML = """
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Convo Chat Server</title>
+<title>Relationship Server</title>
 <style>
 *{box-sizing:border-box}
 body{
