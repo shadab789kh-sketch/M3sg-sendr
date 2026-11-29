@@ -1,6 +1,5 @@
 
 import os
-import re
 import time
 from collections import defaultdict, deque
 
@@ -8,8 +7,9 @@ from flask import Flask, render_template_string, request
 from flask_socketio import SocketIO, emit, join_room, leave_room
 
 app = Flask(__name__)
+
 app.config["SECRET_KEY"] = os.environ.get(
-    "SECRET_KEY", "change-this-secret"
+    "SECRET_KEY", "change-this-secret-key"
 )
 
 socketio = SocketIO(
@@ -18,14 +18,25 @@ socketio = SocketIO(
     cors_allowed_origins=[]
 )
 
-# Connected users
+MAX_USERS_PER_ROOM = 5
+TOTAL_ROOMS = 10
+
 users = {}
-
-# Room members
 room_members = defaultdict(set)
-
-# Message rate limit
 message_times = defaultdict(deque)
+
+ROOM_COLORS = {
+    "1": "#ff5252",
+    "2": "#448aff",
+    "3": "#00c853",
+    "4": "#d500f9",
+    "5": "#ff9100",
+    "6": "#00e5ff",
+    "7": "#ff4081",
+    "8": "#ffd600",
+    "9": "#1de9b6",
+    "10": "#7c4dff"
+}
 
 HTML = """
 <!DOCTYPE html>
@@ -34,68 +45,165 @@ HTML = """
 <meta charset="UTF-8">
 <meta name="viewport"
  content="width=device-width, initial-scale=1">
-<title>Private relationship Server</title>
+
+<title>Private Convo Server</title>
 
 <style>
-*{box-sizing:border-box}
+*{
+ box-sizing:border-box;
+}
+
 body{
- margin:0;background:#090d18;color:white;
- font-family:Arial,sans-serif
+ margin:0;
+ background:#090d18;
+ color:white;
+ font-family:Arial,sans-serif;
+ --room-color:#55d6ff;
 }
+
 header{
- padding:18px;text-align:center;
- background:#121a2b;color:#55d6ff;
- font-size:22px;font-weight:bold
+ padding:18px;
+ text-align:center;
+ background:#121a2b;
+ color:var(--room-color);
+ font-size:22px;
+ font-weight:bold;
+ border-bottom:2px solid var(--room-color);
 }
-.container{max-width:700px;margin:20px auto;padding:12px}
-input,button{
- padding:13px;border:0;border-radius:8px;
- font-size:15px
+
+.container{
+ max-width:700px;
+ margin:20px auto;
+ padding:12px;
 }
-input{
- background:#1b263b;color:white;
- width:100%;margin-bottom:8px
-}
-button{
- background:#00a8e8;color:white;
- font-weight:bold;cursor:pointer
-}
+
 #join{
- background:#111a2b;padding:15px;
- border-radius:12px;margin-bottom:15px
+ background:#111a2b;
+ padding:15px;
+ border-radius:12px;
+ margin-bottom:15px;
+ border:1px solid #26334b;
 }
-#status{color:#9eacc5;margin:12px 0}
+
+input,select,button{
+ padding:13px;
+ border:0;
+ border-radius:8px;
+ font-size:15px;
+}
+
+input,select{
+ width:100%;
+ margin-bottom:8px;
+ background:#1b263b;
+ color:white;
+}
+
+button{
+ background:var(--room-color);
+ color:#090d18;
+ font-weight:bold;
+ cursor:pointer;
+}
+
+#join button{
+ width:100%;
+}
+
+#status{
+ color:var(--room-color);
+ margin:12px 0;
+ font-weight:bold;
+}
+
 #messages{
- height:50vh;overflow-y:auto;
- background:#111a2b;border:1px solid #26334b;
- border-radius:12px;padding:12px
+ height:50vh;
+ min-height:250px;
+ overflow-y:auto;
+ background:#111a2b;
+ border:1px solid var(--room-color);
+ border-radius:12px;
+ padding:12px;
 }
+
 .msg{
- background:#1b2940;padding:10px;
- margin:8px 0;border-radius:9px;
- overflow-wrap:anywhere
+ background:#1b2940;
+ padding:10px;
+ margin:8px 0;
+ border-radius:9px;
+ border-left:3px solid var(--room-color);
+ overflow-wrap:anywhere;
 }
-.name{color:#5bdcff;font-weight:bold}
-.time{color:#8b9bb5;font-size:11px;float:right}
-#send{display:flex;gap:8px;margin-top:12px}
-#send input{flex:1;margin:0;min-width:0}
-small{color:#8b9bb5}
+
+.name{
+ color:var(--room-color);
+ font-weight:bold;
+}
+
+.time{
+ color:#8b9bb5;
+ font-size:11px;
+ float:right;
+ margin-left:8px;
+}
+
+#send{
+ display:flex;
+ gap:8px;
+ margin-top:12px;
+}
+
+#send input{
+ flex:1;
+ margin:0;
+ min-width:0;
+}
+
+#send button{
+ min-width:75px;
+}
+
+small{
+ color:#8b9bb5;
+}
+
+@media(max-width:480px){
+ header{font-size:19px}
+ .container{margin:10px auto}
+ #messages{height:55vh}
+}
 </style>
 </head>
 
 <body>
-<header>★ PRIVATE RELATIONSHIP SERVER ★</header>
+
+<header>★ PRIVATE CONVO SERVER ★</header>
 
 <div class="container">
 
 <div id="join">
- <input id="nickname" maxlength="20"
-  placeholder="Your nickname">
 
- <input id="roomcode" maxlength="24"
-  placeholder="Private Room Code">
+<input id="nickname"
+ maxlength="20"
+ placeholder="Enter your nickname">
 
- <button onclick="connectChat()">JOIN PRIVATE ROOM</button>
+<select id="roomcode">
+ <option value="1">🔴 Room 1</option>
+ <option value="2">🔵 Room 2</option>
+ <option value="3">🟢 Room 3</option>
+ <option value="4">🟣 Room 4</option>
+ <option value="5">🟠 Room 5</option>
+ <option value="6">🩵 Room 6</option>
+ <option value="7">💗 Room 7</option>
+ <option value="8">🟡 Room 8</option>
+ <option value="9">🟢 Room 9</option>
+ <option value="10">💜 Room 10</option>
+</select>
+
+<button onclick="connectChat()">
+JOIN ROOM
+</button>
+
 </div>
 
 <div id="status">Not connected</div>
@@ -103,16 +211,19 @@ small{color:#8b9bb5}
 <div id="messages"></div>
 
 <form id="send">
- <input id="message" maxlength="500"
-  placeholder="Type a private message..."
+ <input id="message"
+  maxlength="500"
+  placeholder="Type a message..."
   autocomplete="off">
- <button>SEND</button>
+
+ <button type="submit">SEND</button>
 </form>
 
-<p><small>
-Same room code = same private chat.
-Maximum 2 people per room.
-</small></p>
+<p>
+<small>
+10 rooms available | Maximum 5 users per room
+</small>
+</p>
 
 </div>
 
@@ -123,91 +234,132 @@ let socket = null;
 let joined = false;
 
 function connectChat(){
- const name = document.getElementById("nickname").value.trim();
- const code = document.getElementById("roomcode").value.trim();
 
- if(!name || !code){
-  alert("Enter nickname and room code");
+ const name = document.getElementById("nickname")
+  .value.trim();
+
+ const room = document.getElementById("roomcode")
+  .value;
+
+ if(!name){
+  alert("Please enter your nickname");
   return;
  }
 
- if(socket) socket.disconnect();
+ if(socket){
+  socket.disconnect();
+ }
+
+ joined = false;
 
  document.getElementById("messages").innerHTML = "";
- joined = false;
+
+ document.body.className = "room-" + room;
 
  socket = io();
 
  socket.on("connect",()=>{
   socket.emit("join_private",{
    name:name,
-   room:code
+   room:room
   });
  });
 
  socket.on("joined",data=>{
+
   joined = true;
+
+  document.body.className = "room-" + data.room;
+
   document.getElementById("status").textContent =
-   "Private Room: " + data.room +
-   " | Users: " + data.users + "/2";
- });
+   "Room " + data.room +
+   " | Online: " + data.users + "/5";
 
- socket.on("chat_message",data=>{
-  const box = document.getElementById("messages");
-  const item = document.createElement("div");
-  item.className = "msg";
-
-  const name = document.createElement("span");
-  name.className = "name";
-  name.textContent = data.name + ": ";
-
-  const message = document.createElement("span");
-  message.textContent = data.message;
-
-  const time = document.createElement("span");
-  time.className = "time";
-  time.textContent = data.time;
-
-  item.append(name,message,time);
-  box.appendChild(item);
-  box.scrollTop = box.scrollHeight;
- });
-
- socket.on("error_message",data=>{
-  alert(data.message);
  });
 
  socket.on("room_update",data=>{
-  document.getElementById("status").textContent =
-   "Private Room: " + data.room +
-   " | Users: " + data.users + "/2";
+
+  if(data.room === room){
+
+   document.getElementById("status").textContent =
+    "Room " + data.room +
+    " | Online: " + data.users + "/5";
+
+  }
+
+ });
+
+ socket.on("chat_message",data=>{
+
+  const box = document.getElementById("messages");
+
+  const item = document.createElement("div");
+  item.className = "msg";
+
+  const nameSpan = document.createElement("span");
+  nameSpan.className = "name";
+  nameSpan.textContent = data.name + ": ";
+
+  const messageSpan = document.createElement("span");
+  messageSpan.textContent = data.message;
+
+  const timeSpan = document.createElement("span");
+  timeSpan.className = "time";
+  timeSpan.textContent = data.time;
+
+  item.append(nameSpan,messageSpan,timeSpan);
+
+  box.appendChild(item);
+  box.scrollTop = box.scrollHeight;
+
+ });
+
+ socket.on("error_message",data=>{
+
+  joined = false;
+
+  alert(data.message);
+
  });
 
  socket.on("disconnect",()=>{
+
   joined = false;
+
   document.getElementById("status").textContent =
    "Disconnected";
+
  });
+
 }
 
-document.getElementById("send").addEventListener("submit",e=>{
- e.preventDefault();
+document.getElementById("send")
+ .addEventListener("submit",e=>{
 
- const input = document.getElementById("message");
- const message = input.value.trim();
+  e.preventDefault();
 
- if(socket && joined && message){
-  socket.emit("send_private_message",{
-   message:message
-  });
-  input.value = "";
- }
+  const input = document.getElementById("message");
+
+  const message = input.value.trim();
+
+  if(socket && joined && message){
+
+   socket.emit("send_private_message",{
+    message:message
+   });
+
+   input.value = "";
+
+  }
+
 });
+
 </script>
 
 </body>
 </html>
 """
+
 
 @app.route("/")
 def home():
@@ -216,27 +368,36 @@ def home():
 
 @socketio.on("join_private")
 def join_private(data):
+
     sid = request.sid
 
     name = str(data.get("name", "Guest")).strip()[:20]
-    room = str(data.get("room", "")).strip().upper()
+    room = str(data.get("room", "")).strip()
 
-    # Allow safe room codes only
-    if not re.fullmatch(r"[A-Z0-9_-]{3,24}", room):
+    valid_rooms = [str(i) for i in range(1, TOTAL_ROOMS + 1)]
+
+    if room not in valid_rooms:
         emit("error_message", {
-            "message": "Room code must be 3-24 letters or numbers"
+            "message": "Select Room 1 to Room 10"
         })
         return
 
     if not name:
         name = "Guest"
 
+    # Already joined a room
+    if sid in users:
+        emit("error_message", {
+            "message": "You are already in a room"
+        })
+        return
+
     members = room_members[room]
 
-    # Only two users per private room
-    if sid not in members and len(members) >= 2:
+    # Room capacity check
+    if len(members) >= MAX_USERS_PER_ROOM:
         emit("error_message", {
-            "message": "This private room is full"
+            "message": "Room is full. Maximum 5 users allowed."
         })
         return
 
@@ -246,6 +407,7 @@ def join_private(data):
     }
 
     members.add(sid)
+
     join_room(room)
 
     emit("joined", {
@@ -254,9 +416,10 @@ def join_private(data):
         "users": len(members)
     })
 
+    # Notify only this room
     socketio.emit("chat_message", {
         "name": "SERVER",
-        "message": name + " joined the private room",
+        "message": name + " joined Room " + room,
         "time": time.strftime("%H:%M")
     }, to=room)
 
@@ -268,11 +431,12 @@ def join_private(data):
 
 @socketio.on("send_private_message")
 def send_private_message(data):
+
     sid = request.sid
 
     if sid not in users:
         emit("error_message", {
-            "message": "Join a private room first"
+            "message": "Join a room first"
         })
         return
 
@@ -282,9 +446,11 @@ def send_private_message(data):
     now = time.time()
     times = message_times[sid]
 
+    # Keep only recent message timestamps
     while times and now - times[0] > 10:
         times.popleft()
 
+    # Maximum 8 messages per 10 seconds
     if len(times) >= 8:
         emit("error_message", {
             "message": "Please wait before sending more messages"
@@ -298,7 +464,7 @@ def send_private_message(data):
 
     times.append(now)
 
-    # Send ONLY to this private room
+    # Send message only to the selected room
     socketio.emit("chat_message", {
         "name": info["name"],
         "message": message,
@@ -308,6 +474,7 @@ def send_private_message(data):
 
 @socketio.on("disconnect")
 def disconnect():
+
     sid = request.sid
 
     info = users.pop(sid, None)
@@ -322,13 +489,14 @@ def disconnect():
     members = room_members.get(room)
 
     if members:
+
         members.discard(sid)
 
         leave_room(room)
 
         socketio.emit("chat_message", {
             "name": "SERVER",
-            "message": name + " left the private room",
+            "message": name + " left Room " + room,
             "time": time.strftime("%H:%M")
         }, to=room)
 
@@ -342,6 +510,7 @@ def disconnect():
 
 
 if __name__ == "__main__":
+
     port = int(os.environ.get("PORT", 10000))
 
     socketio.run(
